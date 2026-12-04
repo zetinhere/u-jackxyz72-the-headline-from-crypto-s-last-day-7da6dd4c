@@ -85,7 +85,8 @@ def on_subject(text):
     upper = text.upper()
     names_crypto = any(word in upper for word in SUBJECT_WORDS)
     reads_as_death = any(word in upper for word in
-                         ("DEAD", "DIES", "DEATH", "CLOSES", "ZERO", "FOUND DEAD"))
+                         ("DEAD", "DIES", "DEATH", "CLOSES", "ZERO",
+                          "FOUND DEAD", "FINAL", "LAST"))
     return names_crypto and reads_as_death
 
 
