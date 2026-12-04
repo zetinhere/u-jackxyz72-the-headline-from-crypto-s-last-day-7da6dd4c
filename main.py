@@ -12,9 +12,11 @@ brief, in this priority order:
   5. Delivers its point in one line without explanation.
 
 This program scores a shortlist of candidate headlines on criteria
-2-5 (criterion 1 is a pass/fail gate: every candidate below is
-on-subject, so it is checked, not scored) and writes the winner.
-Deterministic: no network, no input, no randomness.
+2-5 and writes the winner. Criterion 1 is a pass/fail gate applied
+to every candidate before scoring: a candidate must name crypto (or
+Bitcoin / the blockchain) and must read as a death notice for it,
+or it is dropped from the shortlist entirely. Deterministic: no
+network, no input, no randomness.
 
 The winning form is the obituary. A newspaper announcing a death
 reaches for the obituary form, and the obituary form is where a
@@ -39,6 +41,18 @@ obituary line is also the shortest of the three leaders (59 chars),
 which the house tie-break rewards. The hand scores below follow that
 evidence: the obituary line leads, the pronounced-dead line is a
 close second, the hybrid third.
+
+Revision 2 — what changed and why:
+  * A validation pass runs before scoring: every candidate must be
+    one line, 1-200 characters, with no trailing whitespace and no
+    embedded newline, and must pass the on-subject gate. A candidate
+    that fails is reported and dropped instead of silently competing.
+  * Marks are checked to be in range 1-5 when a candidate is built,
+    so a typo in the table cannot silently skew the ranking.
+  * The ranking now prints the top three with their points, so the
+    margin between winner and runner-up is visible in every run.
+  * The tie-break is explicit: equal points go to the shorter
+    headline, matching the house rule that a smaller text wins ties.
 """
 
 import os
@@ -52,22 +66,58 @@ WEIGHTS = {"funny": 4, "sharp": 3, "voice": 2, "single_line": 1}
 GATE_MIN = 1
 GATE_MAX = 200
 
+# Words that mark a candidate as being about crypto's last day.
+SUBJECT_WORDS = ("CRYPTO", "BITCOIN", "BLOCKCHAIN")
 
-def candidate(text, funny, sharp, voice, single_line, note):
-    return {
-        "text": text,
-        "marks": {
-            "funny": funny,
-            "sharp": sharp,
-            "voice": voice,
-            "single_line": single_line,
-        },
-        "note": note,
-    }
+
+def build(text, funny, sharp, voice, single_line, note):
+    """One candidate: text, its 1-5 marks per criterion, and its case."""
+    marks = {"funny": funny, "sharp": sharp, "voice": voice,
+             "single_line": single_line}
+    for key, mark in marks.items():
+        if not 1 <= mark <= 5:
+            raise ValueError(f"mark out of range for {key}: {mark}")
+    return {"text": text, "marks": marks, "note": note}
+
+
+def on_subject(text):
+    """Criterion 1 gate: names crypto and reads as its death notice."""
+    upper = text.upper()
+    names_crypto = any(word in upper for word in SUBJECT_WORDS)
+    reads_as_death = any(word in upper for word in
+                         ("DEAD", "DIES", "DEATH", "CLOSES", "ZERO", "FOUND DEAD"))
+    return names_crypto and reads_as_death
+
+
+def validate(entries):
+    """Drop candidates that fail the gate; report each one dropped."""
+    kept = []
+    for entry in entries:
+        text = entry["text"]
+        problems = []
+        if not (GATE_MIN <= len(text) <= GATE_MAX):
+            problems.append(f"{len(text)} chars, need {GATE_MIN}-{GATE_MAX}")
+        if "\n" in text or "\r" in text:
+            problems.append("not one line")
+        if text != text.strip():
+            problems.append("leading/trailing whitespace")
+        if not text.strip():
+            problems.append("only white space")
+        if not on_subject(text):
+            problems.append("fails on-subject gate")
+        if problems:
+            print(f"dropping candidate ({'; '.join(problems)}): {text}",
+                  file=sys.stderr)
+            continue
+        kept.append(entry)
+    if not kept:
+        print("gate fail: no candidate survived validation", file=sys.stderr)
+        return None
+    return kept
 
 
 CANDIDATES = [
-    candidate(
+    build(
         "CRYPTO DEAD AT 17; SURVIVED BY 40,000 COINS NOBODY CAN SELL",
         5, 5, 5, 5,
         "Obituary form, the driest newspaper voice there is. The age "
@@ -78,7 +128,7 @@ CANDIDATES = [
         "9-line round-robin. Shortest of the leaders at 59 chars, "
         "which the house tie-break rewards.",
     ),
-    candidate(
+    build(
         "CRYPTO PRONOUNCED DEAD AT 3:12 P.M.; FAMILY REQUESTS DONATIONS IN FIAT",
         5, 4, 5, 4,
         "The time stamp is a nice obituary touch and 'donations in "
@@ -88,7 +138,7 @@ CANDIDATES = [
         "is invented where the winner's 17 is a fact, so it loses on "
         "sharpness.",
     ),
-    candidate(
+    build(
         "CRYPTO DEAD AT 17; FAMILY REQUESTS DONATIONS IN FIAT",
         4, 4, 5, 5,
         "Hybrid of the two leaders: the obituary's exact age plus the "
@@ -98,42 +148,42 @@ CANDIDATES = [
         "the stronger second beat: 40,000 unsellable coins out-jokes "
         "a donation request.",
     ),
-    candidate(
+    build(
         "CRYPTO DIES AT 17; LAST WORDS WERE 'BUY THE DIP'",
         4, 4, 5, 5,
         "Same obituary form, same exact age, but the punchline is a "
         "slogan every crypto reader already knows, so it surprises "
         "less than the survivor line. Strong second.",
     ),
-    candidate(
+    build(
         "BITCOIN HITS ZERO; HOLDERS CALL IT 'A HEALTHY CORRECTION'",
         4, 4, 4, 5,
         "The euphemism is the joke — 'healthy correction' said about "
         "zero. Loses to the obituary lines on headline voice: it "
         "reads like a market report, not a death.",
     ),
-    candidate(
+    build(
         "FINAL BITCOIN SOLD FOR $4.17; BUYER INSISTS HE GOT IN EARLY",
         4, 4, 4, 4,
         "Concrete price plus the eternal 'still early' delusion. "
         "Funny, but the setup needs the reader to do the math on "
         "$4.17, so the punch lands a beat later.",
     ),
-    candidate(
+    build(
         "BLOCKCHAIN FOUND DEAD IN ITS APARTMENT; NEIGHBORS SAY IT 'WAS DECENTRALIZED'",
         3, 3, 4, 4,
         "A decent pun on 'decentralized', but it is about the "
         "blockchain, not crypto's last day, and the punchline is a "
         "word joke rather than a situation.",
     ),
-    candidate(
+    build(
         "LAST CRYPTO EXCHANGE CLOSES; FINAL CUSTOMER STILL ON HOLD WITH SUPPORT",
         3, 3, 4, 4,
         "Relatable and true to life, but 'on hold with support' is a "
         "customer-service joke that could be about any dead company, "
         "not specifically crypto.",
     ),
-    candidate(
+    build(
         "CRYPTO, 17, DIES SUDDENLY; HODLERS REFUSE TO ATTEND FUNERAL, CITING 'WEAK HANDS'",
         4, 3, 5, 4,
         "Strong headline voice and the 'weak hands' refusal is a good "
@@ -144,34 +194,38 @@ CANDIDATES = [
 ]
 
 
-def score(entry):
+def points(entry):
     """Weighted total for one candidate, following the judge's order."""
     return sum(WEIGHTS[key] * mark for key, mark in entry["marks"].items())
 
 
 def rank(entries):
-    """Best first; ties go to the shorter headline (house tie-break)."""
-    return sorted(entries, key=lambda e: (-score(e), len(e["text"])))
+    """Best first; equal points go to the shorter headline."""
+    return sorted(entries, key=lambda e: (-points(e), len(e["text"])))
+
+
+def show_top(ordered, count=3):
+    """Print the leaders with their points so the margin is visible."""
+    print("top candidates:")
+    for place, entry in enumerate(ordered[:count], start=1):
+        print(f"  {place}. {points(entry)} pts, {len(entry['text'])} chars: "
+              f"{entry['text']}")
 
 
 def main():
-    ordered = rank(CANDIDATES)
+    survivors = validate(CANDIDATES)
+    if survivors is None:
+        return 1
+    ordered = rank(survivors)
+    show_top(ordered)
     winner = ordered[0]
     line = winner["text"]
-    chars = len(line)
-    if not (GATE_MIN <= chars <= GATE_MAX):
-        print(f"gate fail: {chars} characters, need {GATE_MIN}-{GATE_MAX}",
-              file=sys.stderr)
-        return 1
-    if not line.strip():
-        print("gate fail: only white space", file=sys.stderr)
-        return 1
     out_dir = os.environ.get("OUTPUT_DIR", "/output")
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, "entry.txt")
     with open(path, "w", encoding="utf-8", newline="") as handle:
         handle.write(line)
-    print(f"winner ({score(winner)} pts, {chars} chars): {line}")
+    print(f"winner ({points(winner)} pts, {len(line)} chars): {line}")
     print(f"why: {winner['note']}")
     print(f"wrote {path}")
     return 0
